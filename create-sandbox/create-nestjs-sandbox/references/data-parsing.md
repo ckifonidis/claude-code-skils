@@ -100,10 +100,20 @@ DTOs are inferred from the JSON request and response structures.
 | `"string"` | `string` | `@ApiProperty({ type: String })` |
 | `123` or `123.0` | `number` | `@ApiProperty({ type: Number })` |
 | `true`/`false` | `boolean` | `@ApiProperty({ type: Boolean })` |
-| `null` | nullable field | `@ApiPropertyOptional()` |
+| `null` | `any` (nullable) | `@ApiPropertyOptional({ type: Object })` + `// TODO: verify actual type from API schema or additional samples` |
 | `{}` (object) | nested DTO class | `@ApiProperty({ type: NestedDto })` |
 | `[]` (array) | typed array | `@ApiProperty({ type: [ItemDto] })` |
 | `"2023-01-13T..."` | `string` (ISO date) | `@ApiProperty({ type: String, format: 'date-time' })` |
+
+**Null value handling:**
+- When a field's value is `null` in the sample, do NOT infer its actual type. Type it as `any` (nullable) and add a `// TODO: verify actual type` comment.
+- If multiple samples are available for the same endpoint, check ALL samples before committing to a type. A field that is `null` in one sample may be `string`, `number`, or `object` in another.
+- Do NOT assume that `null` means the field is optional — it may be required but happen to be empty in the sample.
+
+**Multi-sample cross-validation:**
+- Before finalizing any DTO, check if multiple samples exist for the same endpoint.
+- If a field has different types across samples (e.g., `null` in sample 1, `"active"` in sample 2), use the non-null type.
+- If a field appears in some samples but is absent in others, mark it as optional.
 
 **Naming conventions for generated DTOs:**
 - Request payload DTO: `{ActionName}RequestDto` (e.g., `SimpleSearchRequestDto`)
@@ -127,6 +137,18 @@ The standard header structure appears across all API calls:
 
 Generate a shared `ApiHeaderDto` class reused across all controllers. The `Application` and `ID` fields should be auto-generated UUIDs in the sandbox. `Bank` and `Channel` can use defaults from the sample data.
 </header_structure>
+
+<multi_source_cross_referencing>
+When multiple data sources are provided for the same API (e.g., a Postman collection AND a data file with many real call records), cross-reference ALL sources before finalizing DTOs:
+
+1. **Request DTO completeness**: A Postman collection may show only the most common request fields. A data file with hundreds of real calls may reveal additional optional request fields (e.g., `employeeSpecification`, `checkRealTimeStatus`, alternative search criteria). Scan ALL sources for the union of request fields per endpoint.
+
+2. **Response DTO completeness**: Similarly, a single Postman sample response may omit fields that appear in real responses. Cross-validate response payload fields against all available samples from all sources.
+
+3. **Constant values from source data**: When building aggregation responses that use numeric codes or category constants (e.g., product group codes like Deposits=1, Cards=3, Loans=2), extract these values from the actual source data rather than assigning them sequentially. Check the data file for the real mapping between category names and their numeric codes.
+
+4. **Response envelope consistency**: Check ALL sample responses to identify the standard response envelope fields. If some endpoints include `messages: null` while others omit it, include it in ALL response wrappers for consistency. The standard envelope is typically: `{ payload, exception, messages, executionTime }`.
+</multi_source_cross_referencing>
 
 <synthetic_data_generation>
 When seeding sandbox data, use the provided response samples as seed data:

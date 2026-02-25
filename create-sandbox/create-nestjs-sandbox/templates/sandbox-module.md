@@ -125,11 +125,14 @@ export interface SerializedSandboxData {
 **Entity interface generation rules:**
 1. Primary key field is always `string` type (convert numbers to strings)
 2. Foreign key fields reference another entity's primary key
-3. Merge fields from all API responses that contain this entity's data
-4. Use optional (`?`) for fields that only appear in some responses
+3. Merge fields from all API responses that contain this entity's data, with **source provenance**:
+   - Core fields (present in all endpoints): no annotation needed, mark as required
+   - Endpoint-specific fields (present in only one endpoint): add `// Source: {endpointAction} only` comment, mark as optional (`?`)
+4. Use optional (`?`) for fields that only appear in some responses — these MUST be optional because entities seeded from other endpoints won't have them
 5. Preserve exact field names and nesting from the original API data
 6. Nested objects (like `limits`, `security`, `branch`) become inline type definitions or separate interfaces
 7. Entity type names are derived from the API data context — do NOT assume fixed types
+8. When the same semantic value has different field names across endpoints, use `AskUserQuestion` to confirm which is canonical
 </sandbox_store_interfaces_template>
 
 <sandbox_service_template>
@@ -404,7 +407,9 @@ export class SandboxService {
     // Entity types are dynamically determined from the API data.
     //
     // Part 1: Entity Maps (one per discovered entity type, keyed by primary key)
+    // Document provenance: which sample response each entity was extracted from.
     // const entityTypeA = new Map<string, any>();
+    // // Source: {endpointAction} sample response
     // entityTypeA.set('key1', { primaryKeyField: 'key1', name: '...', ... });
     //
     // const entityTypeB = new Map<string, any>();

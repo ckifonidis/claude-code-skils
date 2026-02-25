@@ -49,8 +49,8 @@
     "baseUrl": "./",
     "incremental": true,
     "skipLibCheck": true,
-    "strictNullChecks": false,
-    "noImplicitAny": false,
+    "strictNullChecks": false,   // Set to false for build tolerance; enable during development to catch phantom field references on entity types
+    "noImplicitAny": false,      // Set to false for flexibility; enable to surface untyped entity field access
     "strictBindCallApply": false,
     "forceConsistentCasingInFileNames": false,
     "noFallthroughCasesInSwitch": false

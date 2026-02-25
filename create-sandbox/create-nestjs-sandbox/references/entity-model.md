@@ -138,9 +138,13 @@ interface SerializedSandboxData {
 1. **Primary key as Map key** - Each entity Map is keyed by the entity's primary key field
 2. **Foreign keys as fields** - Related entities store the parent's primary key as a field
 3. **Flat storage** - Avoid nesting entities inside each other in the store; keep them flat and linked by keys
-4. **Rich entities** - Merge fields from ALL endpoints that return data for the same entity type into a single entity interface. The entity should be a superset of all response fields for that type.
-5. **Derived data stays out** - Fields that are computed at response time (like `moreData`, `executionTime`, `listCount`) are NOT stored on entities; they are added by response builders.
-6. **Dynamic entity types** - The EntityStore uses string-keyed Maps. Entity type names are derived from the API data, not hardcoded.
+4. **Rich entities with provenance** - Merge fields from ALL endpoints that return data for the same entity type into a single entity interface. The entity should be a superset of all response fields for that type. However, **track which endpoint each field comes from**:
+   - Fields present in ALL endpoints for this entity type: mark as **core fields** (no annotation needed)
+   - Fields present in only ONE endpoint: mark with `// Source: {endpointAction} only` comment in the entity interface and mark as optional (`?`)
+   - When the same semantic concept has DIFFERENT field names across endpoints (e.g., `cardStatus` in endpoint A vs `status` in endpoint B), do NOT silently merge both. Use `AskUserQuestion` to ask the user which is the canonical field name, or keep both with source annotations.
+5. **Entity interface ≠ Response DTO** - Entity interfaces are internal superset types for the store. Response DTOs are per-endpoint types that match the exact API response structure. A response mapper should ONLY reference fields that exist in the corresponding endpoint's actual response — never fields merged from other endpoints.
+6. **Derived data stays out** - Fields that are computed at response time (like `moreData`, `executionTime`, `listCount`) are NOT stored on entities; they are added by response builders.
+7. **Dynamic entity types** - The EntityStore uses string-keyed Maps. Entity type names are derived from the API data, not hardcoded.
 </entity_store_design>
 
 <entity_extraction>
@@ -191,13 +195,34 @@ childCollection.set('5278900043068407', {
 
 ### Merging Entity Data from Multiple Endpoints
 
-The same entity may appear in multiple API responses with different fields. Merge all available fields into the entity:
+The same entity may appear in multiple API responses with different fields. Merge all available fields into the entity interface, but **track provenance**:
 
 - Endpoint A provides: `entityId`, `description`, `amount`, `availableBalance`
 - Endpoint B provides: `entityId`, `status`, `limits`, `security`, `expirationDate`
 - Endpoint C provides: `entityId`, `detailStatus`, `availableActions`
 
-The entity interface should contain ALL of these fields merged together.
+The entity interface should contain ALL of these fields merged together, with source annotations:
+
+```typescript
+interface CardEntity {
+  entityId: string;              // Core — appears in all endpoints
+  description: string;           // Source: endpointA
+  amount: string;                // Source: endpointA
+  availableBalance: string;      // Source: endpointA
+  status?: string;               // Source: endpointB only
+  limits?: any;                  // Source: endpointB only
+  security?: any;                // Source: endpointB only
+  expirationDate?: string;       // Source: endpointB only
+  detailStatus?: string;         // Source: endpointC only
+  availableActions?: any;        // Source: endpointC only
+}
+```
+
+**Merge conflict protocol:**
+1. If two endpoints use DIFFERENT field names for the same semantic value, use `AskUserQuestion` to confirm which is canonical
+2. If a field has different types across endpoints (e.g., `string` in one, `number` in another), use `AskUserQuestion` to confirm the correct type
+3. Fields from only one endpoint MUST be optional (`?`) in the entity interface — they will be `undefined` for entities seeded from other endpoints
+4. Response mappers for endpoint A must ONLY reference fields that endpoint A actually returns — never fields exclusive to endpoint B
 </entity_extraction>
 
 <response_builders>
@@ -550,19 +575,24 @@ Metadata structures are populated alongside entity Maps from the same sample dat
 Controller services use private mapper methods to convert entity data to API response format. The actual project uses several patterns:
 
 ### Default Fallback Pattern
-Use `?? defaultValue` for fields that may not exist on all entities:
+Use `?? defaultValue` ONLY for fields that are legitimately optional in the real API contract for this specific endpoint. Do NOT use `??` to silently cover fields that were merged from a different endpoint:
 
 ```typescript
 private toDetailResponse(entity: any): any {
   return {
+    // Core fields for this endpoint — always present in real API response:
     primaryKey: entity.primaryKey,
-    status: entity.status ?? '00',
-    name: entity.name ?? '',
+    status: entity.status,
+    name: entity.name,
+    // Legitimately optional in THIS endpoint's API contract:
     hasFullData: entity.hasFullData ?? false,
-    // ... all fields with ?? defaults for missing data
+    // NEVER reference fields from other endpoints here.
+    // e.g., do NOT include entity.financialField if it comes from fetchFinancialData only.
   };
 }
 ```
+
+**IMPORTANT:** Response mappers must ONLY include fields that appear in the actual sample response for this specific endpoint. If a field exists on the entity because it was merged from a different endpoint, it must NOT appear in this response mapper. This prevents phantom fields.
 
 ### Conditional Field Inclusion Pattern
 Only include optional fields when they have values:

@@ -17,6 +17,27 @@ Identify each API call block by looking for URL patterns (lines starting with `h
 - The request JSON body (contains `header` and `payload`)
 - The response JSON body (contains `payload`, `exception`, `messages`, `executionTime`)
 
+**Multi-source data**: If the user provides multiple data sources (e.g., a Postman collection AND an XLSX/CSV file with real API call records), read ALL sources and cross-reference them. The Postman collection typically has curated samples with clean structure, while data files may contain hundreds of real calls revealing additional request/response fields. See `references/data-parsing.md` `<multi_source_cross_referencing>` for details.
+
+**Step 1a: Data Quality Assessment**
+
+After parsing all blocks, count the number of sample responses per endpoint (same URL = same endpoint). Report a summary:
+
+```
+Data quality report:
+  {endpoint1}: {N} samples
+  {endpoint2}: {M} samples
+  ...
+```
+
+For endpoints with only 1 sample, add a warning:
+```
+WARNING: {endpointName} has only 1 sample — DTO types may be unreliable for fields with null values. Verify against API schema or additional data.
+```
+
+If ANY endpoint has only 1 sample, use `AskUserQuestion` to ask:
+"Some endpoints have only 1 sample response. Fields with `null` values cannot be reliably typed from a single sample. Would you like to: (a) proceed with `any` type for null fields and TODO comments, or (b) provide additional sample data for these endpoints?"
+
 **Step 2: Parse URL Segments and Identify Controllers**
 
 For each API call block:
@@ -100,6 +121,27 @@ Read `references/entity-model.md`. Analyze all parsed endpoints to identify doma
    - **List by parent**: Lists child entities with optional date filtering
    - **Related entity lookup**: Uses related entity fields for filtering
 
+**Step 3a: DTO Review Checkpoint**
+
+Before generating any code, present the inferred DTO structures to the user for validation. For each endpoint, show:
+
+1. **Endpoint name** and URL
+2. **Request DTO fields** — field name, inferred type, required/optional
+3. **Response DTO fields** — field name, inferred type, required/optional
+4. **Nested sub-DTOs** — for any nested objects, show the sub-DTO fields (NOT `any`)
+5. **Flagged fields** — fields inferred from `null` values (marked as `any` with TODO)
+6. **Single-sample warnings** — endpoints where types are unreliable
+
+Use `AskUserQuestion` to ask:
+"Here are the inferred DTOs for each endpoint. Do these fields and types match your API contract? Are any fields missing, incorrectly typed, or phantom (should not exist)?"
+
+Options:
+- "Looks correct — proceed with generation"
+- "I need to correct some fields" (then apply corrections before proceeding)
+- "I'll provide additional sample data" (then re-parse with new data)
+
+This checkpoint prevents inference errors from being baked into dozens of generated files.
+
 **Step 4: Determine Output Directory**
 
 Use the user-specified output directory, or default to `./sandbox-service/` relative to the current working directory. Create the directory structure:
@@ -172,8 +214,11 @@ Read `templates/controller-module.md`. For **each controller** identified in Ste
 
 2. **Generate DTOs** for each endpoint in the controller:
    - `{action}-request.dto.ts` - Request payload DTO with `@ApiProperty()` decorators
+   - `{action}-response.dto.ts` - Response payload DTO inferred from the response `payload` structure using the same type mapping table. This DTO must contain ONLY fields present in this specific endpoint's sample response — never fields from other endpoints that happen to share the same entity. For nested objects (e.g., `limits`, `security`, `mccGroups`), create separate sub-DTO classes with fields matching the actual nested structure in the sample.
    - For nested objects, create separate DTO classes in the same file or as separate files
    - Use `class-validator` decorators where appropriate (`@IsString()`, `@IsNumber()`, `@IsOptional()`, etc.)
+   - For fields with `null` values in the sample, type as `any` and add `// TODO: verify actual type` comment
+   - Default all fields to `@IsOptional()` / `@ApiPropertyOptional()` unless the field is the primary lookup key or explicitly appears as non-null in every available sample
 
 3. **Generate Service** (`{controller}.service.ts`):
    - Inject `SandboxService`
@@ -270,7 +315,9 @@ Before reporting completion, verify:
 - [ ] **Controller services implement entity queries** (not static response returns)
 - [ ] **Response mappers** convert entity data to exact API response format
 - [ ] DTOs accurately reflect the provided API data structures
-- [ ] **Seed data** in SandboxService: both entities AND metadata extracted from sample responses
+- [ ] **Seed data** in SandboxService: both entities AND metadata extracted from sample responses, with `_source` comments noting which sample each entity came from
+- [ ] **Data quality**: Single-sample endpoints flagged with warnings, null-typed fields marked with TODO comments
+- [ ] **DTO review checkpoint**: User confirmed inferred DTOs before code generation (Step 3a)
 - [ ] **Metadata dynamically built**: `parentChildRelations` (root key → child type → child keys), `typeGroupings` (entity type → entity key → type info), `preComputedViews` (view name → entity key → pre-computed data)
 - [ ] **Metadata excluded from API responses**: `serializeSandbox()` returns only `sandboxId`, `createdAt`, `entities`
 - [ ] **`getMetadata()` method** on SandboxService for controller services to access metadata

@@ -330,9 +330,9 @@ export class ResourceService {
   async lookupAction(sandboxId: string, requestDto: any): Promise<any> {
     const entity = this.sandboxService.getEntity(sandboxId, 'discoveredEntityType', requestDto.payload.id);
     if (!entity) {
-      return { payload: null, exception: { message: 'Not found' }, executionTime: 0.0 };
+      return { payload: null, exception: { message: 'Not found' }, executionTime: 0.0, messages: null };
     }
-    return { payload: this.toDetailResponse(entity), exception: null, executionTime: 0.0 };
+    return { payload: this.toDetailResponse(entity), exception: null, executionTime: 0.0, messages: null };
   }
 
   // DATE RANGE PATTERN: Filter by date, support related entity lookups

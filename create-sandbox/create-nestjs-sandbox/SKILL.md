@@ -20,7 +20,7 @@ Generates production-ready NestJS sandbox services from API request/response sam
 
 **Sandbox Isolation** - Each sandbox (by sandboxId) maintains isolated in-memory data. Sandboxes do not share state.
 
-**Data Fidelity** - Preserve exact field names, types, and nesting from provided API responses. DTOs are inferred from response JSON structures.
+**Data Fidelity** - Preserve exact field names, types, and nesting in per-endpoint **response DTOs**. Each endpoint's response DTO must match its actual API response structure exactly — no fields from other endpoints. Entity interfaces are internal superset types and may differ from any individual API response shape. DTOs are inferred from response JSON structures, with null values flagged for type verification.
 
 **Controller-Based Organization** - URLs are parsed into `{api}/{controller}/{action}` segments. Each unique controller value gets its own NestJS module (controller, service, DTOs). When URL segments are ambiguous, ask the user for clarification using AskUserQuestion.
 
@@ -77,7 +77,9 @@ The skill is successful when:
 - Entity store holds normalized entities, and controllers query entities to build responses dynamically
 - Metadata dynamically tracks parent-child relations, type groupings, and pre-computed views for whatever entities were discovered
 - Controller endpoints support realistic behavior (search, filter, cross-entity lookups) based on request parameters and metadata
-- DTOs accurately match provided API structures with Swagger decorators
+- Per-endpoint response DTOs accurately match the specific endpoint's API response structure (no phantom fields from other endpoints)
+- Request DTOs accurately match provided API request structures with Swagger decorators
+- Fields with null values in samples are flagged with TODO comments for type verification
 - Docker containerization is ready for deployment
 - Swagger documentation is accessible at `/api`
 </success_criteria>
